@@ -136,7 +136,7 @@ function showAuthMessage(text, type = "error") {
 }
 
 /*********************************************************
- * LOGIN (EMAIL)
+ * EMAIL LOGIN
  *********************************************************/
 async function login(event) {
   event.preventDefault();
@@ -156,23 +156,16 @@ async function login(event) {
   });
 
   if (error) {
-    if (error.message.toLowerCase().includes("confirm")) {
-      showAuthMessage("Please confirm your email before logging in.", "error");
-    } else {
-      showAuthMessage("Invalid email or password.", "error");
-    }
+    showAuthMessage("Invalid login or email not confirmed.", "error");
     return;
   }
 
   showAuthMessage("Login successful. Redirecting…", "success");
-
-  setTimeout(() => {
-    window.location.href = "dashboard.html";
-  }, 800);
+  setTimeout(() => (window.location.href = "dashboard.html"), 800);
 }
 
 /*********************************************************
- * SIGNUP (EMAIL)
+ * EMAIL SIGNUP
  *********************************************************/
 async function signup(event) {
   event.preventDefault();
@@ -203,66 +196,89 @@ async function signup(event) {
   });
 
   if (error) {
-    showAuthMessage("Unable to create account. Try a different email.", "error");
+    showAuthMessage("Account already exists or invalid email.", "error");
     return;
   }
 
   showAuthMessage(
-    "Confirmation email sent! Please verify and login.",
+    "Confirmation email sent. Please verify and login.",
     "success"
   );
 }
 
 /*********************************************************
- * GOOGLE LOGIN (LOGIN PAGE)
+ * GOOGLE LOGIN (LOGIN PAGE — BLOCK NEW USERS)
  *********************************************************/
 async function googleLogin() {
   if (!supabaseClient) return;
 
-  const { error } = await supabaseClient.auth.signInWithOAuth({
+  await supabaseClient.auth.signInWithOAuth({
     provider: "google",
     options: {
-      redirectTo: window.location.origin + "/dashboard.html",
+      redirectTo: window.location.origin + "/login.html",
     },
   });
-
-  if (error) {
-    showAuthMessage("Google login failed.", "error");
-  }
 }
 
 /*********************************************************
- * GOOGLE SIGNUP (SIGNUP PAGE)
+ * GOOGLE SIGNUP (SIGNUP PAGE — CREATE ONLY)
  *********************************************************/
 async function googleSignup() {
   if (!supabaseClient) return;
 
-  const { error } = await supabaseClient.auth.signInWithOAuth({
+  await supabaseClient.auth.signInWithOAuth({
     provider: "google",
     options: {
       redirectTo: window.location.origin + "/signup.html",
     },
   });
-
-  if (error) {
-    showAuthMessage("Google signup failed.", "error");
-  }
 }
 
 /*********************************************************
- * HANDLE GOOGLE SIGNUP RETURN (SIGNUP PAGE ONLY)
+ * GOOGLE RETURN HANDLER (LOGIN / SIGNUP LOGIC)
  *********************************************************/
 document.addEventListener("DOMContentLoaded", async () => {
   if (!supabaseClient) return;
 
   const { data } = await supabaseClient.auth.getUser();
+  if (!data?.user) return;
 
-  if (data?.user && window.location.pathname.includes("signup")) {
-    showAuthMessage(
-      "Account created successfully. Please login.",
-      "success"
-    );
+  const user = data.user;
+  const isLogin = location.pathname.includes("login");
+  const isSignup = location.pathname.includes("signup");
+
+  const { data: profile } = await supabaseClient
+    .from("profiles")
+    .select("id")
+    .eq("id", user.id)
+    .single();
+
+  /* SIGNUP PAGE */
+  if (isSignup) {
+    if (!profile) {
+      await supabaseClient.from("profiles").insert({
+        id: user.id,
+        email: user.email,
+      });
+    }
+
+    showAuthMessage("Account created successfully. Please login.", "success");
     await supabaseClient.auth.signOut();
+    return;
+  }
+
+  /* LOGIN PAGE */
+  if (isLogin) {
+    if (!profile) {
+      await supabaseClient.auth.signOut();
+      showAuthMessage(
+        "Account not found. Please sign up first.",
+        "error"
+      );
+      return;
+    }
+
+    window.location.href = "dashboard.html";
   }
 });
 
@@ -274,8 +290,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const menuDropdown = document.getElementById("menuDropdown");
   const themeToggle = document.getElementById("themeToggle");
 
-  const savedTheme = localStorage.getItem("theme") || "dark";
-  document.body.setAttribute("data-theme", savedTheme);
+  document.body.setAttribute(
+    "data-theme",
+    localStorage.getItem("theme") || "dark"
+  );
 
   menuToggle?.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -294,10 +312,27 @@ document.addEventListener("DOMContentLoaded", () => {
 
   themeToggle?.addEventListener("click", () => {
     const next =
-      document.body.getAttribute("data-theme") === "dark"
-        ? "light"
-        : "dark";
-    document.body.setAttribute("data-theme", next);
+      document.body.dataset.theme === "dark" ? "light" : "dark";
+    document.body.dataset.theme = next;
     localStorage.setItem("theme", next);
   });
 });
+
+////////////////logout function//////////////////////
+async function logout() {
+  if (!supabaseClient) return;
+
+  const { error } = await supabaseClient.auth.signOut();
+
+  if (error) {
+    alert("Logout failed. Try again.");
+    return;
+  }
+
+  // Optional: clear local storage (theme, UI prefs stay if you want)
+  localStorage.removeItem("supabase.auth.token");
+
+  // Redirect to login
+  window.location.href = "login.html";
+}
+
